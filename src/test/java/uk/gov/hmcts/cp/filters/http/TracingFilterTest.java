@@ -13,14 +13,21 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.slf4j.MDC;
 
 import java.io.IOException;
-import java.util.UUID;
+import java.util.concurrent.atomic.AtomicReference;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
 class TracingFilterTest {
+
+    private static final String INBOUND_CORRELATION_ID = "caller-correlation-id-0001";
+    private static final String GENERATED_CORRELATION_ID = "283bdad6-6a67-4e74-9f28-e556d7410e59";
 
     @Mock
     private HttpServletRequest request;
@@ -76,27 +83,62 @@ class TracingFilterTest {
     }
 
     @Test
-    void doFilterInternal_puts_correlationId_in_MDC_and_response_when_header_present() throws ServletException, IOException {
-        final String correlationId = UUID.randomUUID().toString();
-        when(request.getHeader(TracingFilter.CORRELATION_ID_KEY)).thenReturn(correlationId);
+    void doFilterInternal_puts_inbound_correlationId_in_MDC_and_response() throws ServletException, IOException {
+        when(request.getHeader(TracingFilter.CORRELATION_ID_KEY)).thenReturn(INBOUND_CORRELATION_ID);
+        final AtomicReference<String> mdcDuringChain = captureMdcDuringChain();
 
         tracingFilter.doFilterInternal(request, response, filterChain);
 
-        verify(response).setHeader(TracingFilter.CORRELATION_ID_KEY, correlationId);
-        verify(filterChain).doFilter(request, response);
+        verify(response).setHeader(TracingFilter.CORRELATION_ID_KEY, INBOUND_CORRELATION_ID);
+        assertThat(mdcDuringChain.get()).isEqualTo(INBOUND_CORRELATION_ID);
         assertThat(MDC.get(TracingFilter.CORRELATION_ID_KEY)).isNull();
     }
 
     @Test
-    void doFilterInternal_generates_correlationId_when_header_absent() throws ServletException, IOException {
-        String correlationId = "283bdad6-6a67-4e74-9f28-e556d7410e59";
-        when(uuidService.randomString()).thenReturn(correlationId);
+    void doFilterInternal_generates_one_correlationId_for_MDC_and_response_when_header_absent() throws ServletException, IOException {
+        when(uuidService.randomString()).thenReturn(GENERATED_CORRELATION_ID);
         when(request.getHeader(TracingFilter.CORRELATION_ID_KEY)).thenReturn(null);
+        final AtomicReference<String> mdcDuringChain = captureMdcDuringChain();
 
         tracingFilter.doFilterInternal(request, response, filterChain);
 
-        verify(response).setHeader(TracingFilter.CORRELATION_ID_KEY, correlationId);
-        verify(filterChain).doFilter(request, response);
+        verify(response).setHeader(TracingFilter.CORRELATION_ID_KEY, GENERATED_CORRELATION_ID);
+        assertThat(mdcDuringChain.get()).isEqualTo(GENERATED_CORRELATION_ID);
+        verify(uuidService, times(1)).randomString();
+        assertThat(MDC.get(TracingFilter.CORRELATION_ID_KEY)).isNull();
     }
 
+    @Test
+    void doFilterInternal_generates_one_correlationId_for_MDC_and_response_when_header_blank() throws ServletException, IOException {
+        when(uuidService.randomString()).thenReturn(GENERATED_CORRELATION_ID);
+        when(request.getHeader(TracingFilter.CORRELATION_ID_KEY)).thenReturn("  ");
+        final AtomicReference<String> mdcDuringChain = captureMdcDuringChain();
+
+        tracingFilter.doFilterInternal(request, response, filterChain);
+
+        verify(response).setHeader(TracingFilter.CORRELATION_ID_KEY, GENERATED_CORRELATION_ID);
+        assertThat(mdcDuringChain.get()).isEqualTo(GENERATED_CORRELATION_ID);
+        verify(uuidService, times(1)).randomString();
+        assertThat(MDC.get(TracingFilter.CORRELATION_ID_KEY)).isNull();
+    }
+
+    @Test
+    void doFilterInternal_removes_correlationId_from_MDC_when_chain_throws() throws ServletException, IOException {
+        when(request.getHeader(TracingFilter.CORRELATION_ID_KEY)).thenReturn(INBOUND_CORRELATION_ID);
+        doThrow(new ServletException("chain failed")).when(filterChain).doFilter(request, response);
+
+        assertThatThrownBy(() -> tracingFilter.doFilterInternal(request, response, filterChain))
+                .isInstanceOf(ServletException.class);
+
+        assertThat(MDC.get(TracingFilter.CORRELATION_ID_KEY)).isNull();
+    }
+
+    private AtomicReference<String> captureMdcDuringChain() throws ServletException, IOException {
+        final AtomicReference<String> mdcDuringChain = new AtomicReference<>();
+        doAnswer(invocation -> {
+            mdcDuringChain.set(MDC.get(TracingFilter.CORRELATION_ID_KEY));
+            return null;
+        }).when(filterChain).doFilter(request, response);
+        return mdcDuringChain;
+    }
 }

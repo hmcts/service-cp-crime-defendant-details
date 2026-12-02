@@ -40,7 +40,7 @@ public class TracingFilter extends OncePerRequestFilter {
                                     @Nonnull final FilterChain filterChain) throws ServletException, IOException {
         try {
             final String correlationId = getCorrelationId(request);
-            MDC.put(CORRELATION_ID_KEY, getCorrelationId(request));
+            MDC.put(CORRELATION_ID_KEY, correlationId);
             response.setHeader(CORRELATION_ID_KEY, correlationId);
             filterChain.doFilter(request, response);
         } finally {
@@ -51,9 +51,9 @@ public class TracingFilter extends OncePerRequestFilter {
     private String getCorrelationId(final HttpServletRequest request) {
         final String existingId = request.getHeader(CORRELATION_ID_KEY);
         final String correlationId;
-        if (existingId == null) {
-            log.info("No 'X-Correlation-Id' header found. Generating Correlation ID.");
+        if (existingId == null || existingId.isBlank()) {
             correlationId = uuidService.randomString();
+            log.info("No X-Correlation-Id header, generated {}", correlationId);
         } else {
             correlationId = existingId;
         }

@@ -10,11 +10,9 @@ These tests illustrates the fields that we add to our logging
 # Using logback.xml
 Configuring logging with logback.xml is the simplest approach
 We can add any global logging fields by adding to MDC in any request filter
-i.e. In TracingFilter.java we have these lines to add applicationName to every log entry 
+i.e. TracingFilter.java adds X-Correlation-Id to every log entry for a request, and removes it when the request completes
 ```
-        public TracingFilter(@Value("${spring.application.name}") String applicationName)
-        ...
-        MDC.put(APPLICATION_NAME, applicationName);
+        MDC.put(CORRELATION_ID_KEY, correlationId);
 ```
 
 
