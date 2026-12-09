@@ -202,7 +202,7 @@ public class AuthenticationFilter extends OncePerRequestFilter {
      */
     private String traceId() {
         final Span span = tracer.currentSpan();
-        return span == null ? MDC.get(TracingFilter.CORRELATION_ID_KEY) : span.context().traceId();
+        return span == null ? MDC.get(CorrelationId.HEADER) : span.context().traceId();
     }
 
     /**
