@@ -28,18 +28,17 @@ public class OutboundTracingInterceptor implements ClientHttpRequestInterceptor 
     public ClientHttpResponse intercept(final HttpRequest request,
                                         final byte[] body,
                                         final ClientHttpRequestExecution execution) throws IOException {
-        final String correlationId = resolveCorrelationId(request);
+        final String correlationId = resolveCorrelationId();
         request.getHeaders().set(CorrelationId.HEADER, correlationId);
         log.info("Outbound {} correlationId:{}", request.getURI(), correlationId);
         return execution.execute(request, body);
     }
 
-    private String resolveCorrelationId(final HttpRequest request) {
+    private String resolveCorrelationId() {
         String correlationId = MDC.get(CorrelationId.HEADER);
         if (!CorrelationId.isValid(correlationId)) {
+            log.info("No usable correlation ID in MDC. Generating one for the outbound call.");
             correlationId = uuidService.randomString();
-            log.info("No usable correlation ID in MDC for outbound {}. Generated correlationId:{}",
-                    request.getURI(), correlationId);
         }
         return correlationId;
     }
