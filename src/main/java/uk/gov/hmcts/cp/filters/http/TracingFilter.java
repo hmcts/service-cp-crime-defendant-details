@@ -23,9 +23,7 @@ import java.net.URI;
 @AllArgsConstructor
 public class TracingFilter extends OncePerRequestFilter {
 
-    public static final String CORRELATION_ID_KEY = "X-Correlation-Id";
-
-    private UUIDService uuidService;
+    private final UUIDService uuidService;
 
     @SneakyThrows
     @Override
@@ -35,27 +33,38 @@ public class TracingFilter extends OncePerRequestFilter {
     }
 
     @Override
+    protected boolean shouldNotFilterErrorDispatch() {
+        return false;
+    }
+
+    @Override
     protected void doFilterInternal(@Nonnull final HttpServletRequest request,
                                     @Nonnull final HttpServletResponse response,
                                     @Nonnull final FilterChain filterChain) throws ServletException, IOException {
+        final String previousCorrelationId = MDC.get(CorrelationId.HEADER);
         try {
-            final String correlationId = getCorrelationId(request);
-            MDC.put(CORRELATION_ID_KEY, getCorrelationId(request));
-            response.setHeader(CORRELATION_ID_KEY, correlationId);
+            final String correlationId = resolveCorrelationId(request);
+            request.setAttribute(CorrelationId.HEADER, correlationId);
+            MDC.put(CorrelationId.HEADER, correlationId);
+            response.setHeader(CorrelationId.HEADER, correlationId);
             filterChain.doFilter(request, response);
         } finally {
-            MDC.remove(CORRELATION_ID_KEY);
+            if (previousCorrelationId == null) {
+                MDC.remove(CorrelationId.HEADER);
+            } else {
+                MDC.put(CorrelationId.HEADER, previousCorrelationId);
+            }
         }
     }
 
-    private String getCorrelationId(final HttpServletRequest request) {
-        final String existingId = request.getHeader(CORRELATION_ID_KEY);
-        final String correlationId;
-        if (existingId == null) {
-            log.info("No 'X-Correlation-Id' header found. Generating Correlation ID.");
+    private String resolveCorrelationId(final HttpServletRequest request) {
+        final Object alreadyResolved = request.getAttribute(CorrelationId.HEADER);
+        String correlationId = alreadyResolved instanceof String resolved
+                ? resolved
+                : request.getHeader(CorrelationId.HEADER);
+        if (!CorrelationId.isValid(correlationId)) {
             correlationId = uuidService.randomString();
-        } else {
-            correlationId = existingId;
+            log.info("No usable X-Correlation-Id header. Generated correlationId:{}", correlationId);
         }
         return correlationId;
     }
