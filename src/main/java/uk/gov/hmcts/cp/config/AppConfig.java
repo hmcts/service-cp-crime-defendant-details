@@ -14,8 +14,10 @@ public class AppConfig {
     private String applicationName;
 
     @Bean
-    public RestClient restClient() {
-        return RestClient.create();
+    public RestClient restClient(final OutboundTracingInterceptor outboundTracingInterceptor) {
+        return RestClient.builder()
+                .requestInterceptor(outboundTracingInterceptor)
+                .build();
     }
 
     @Bean
